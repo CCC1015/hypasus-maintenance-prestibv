@@ -5,7 +5,7 @@ import { motion } from 'framer-motion'
 
 const fetcher = (u: string) => fetch(u).then(r => r.json())
 
-// UI kleuren per status: F (groen) -> A (geel), Gesloten (rood)
+// UI kleuren per status: F (groen) -> A (geel), Gesloten (groen-ish maar apart)
 function badgeClass(s: string) {
   switch (s) {
     case 'Gesloten': return 'bg-green-500/20 text-green-400'
@@ -15,7 +15,7 @@ function badgeClass(s: string) {
     case 'C': return 'bg-yellow-400/20 text-yellow-300'
     case 'B': return 'bg-amber-400/25 text-amber-300'
     case 'A': return 'bg-amber-500/30 text-amber-300'
-    default: return 'bg-white/10 text-white/80'
+    default:  return 'bg-white/10 text-white/80'
   }
 }
 
@@ -28,12 +28,13 @@ function rowTint(s: string) {
     case 'C': return 'bg-yellow-400/5'
     case 'B': return 'bg-amber-400/5'
     case 'A': return 'bg-amber-500/5'
-    default: return ''
+    default:  return ''
   }
 }
 
 export default function Dashboard() {
   const [isUpdating, setIsUpdating] = useState(false)
+
   const { data, mutate, isLoading } = useSWR('/api/leads/list', fetcher, {
     refreshInterval: isUpdating ? 0 : 5000,
     revalidateOnFocus: true,
@@ -45,7 +46,7 @@ export default function Dashboard() {
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState<any>(null)
 
-  // ✅ Show all except "Gesloten" when "ALL" is selected
+  // ✅ ALL = alle niet-gesloten leads
   const leads = (data?.leads || [])
     .filter((l: any) =>
       status === 'ALL'
@@ -53,7 +54,7 @@ export default function Dashboard() {
         : l.status === status
     )
     .filter((l: any) =>
-      (l.name + l.phone + l.problem + l.extra)
+      (l.name + l.phone + (l.automerk || '') + l.problem + l.extra)
         .toLowerCase()
         .includes(q.toLowerCase())
     )
@@ -62,7 +63,7 @@ export default function Dashboard() {
     setIsUpdating(true)
     const newStatus = l.status === 'Gesloten' ? 'F' : 'Gesloten'
 
-    // Optimistic UI
+    // Optimistische UI
     const optimistic = (data?.leads || []).map((lead: any) =>
       lead.id === l.id ? { ...lead, status: newStatus } : lead
     )
@@ -89,7 +90,9 @@ export default function Dashboard() {
       <header className="sticky top-0 z-10 backdrop-blur bg-hyp-bg/70 border-b border-white/10">
         <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
           <h1 className="text-xl font-semibold">Hypasus — Lead Management Tool</h1>
-          <a href="/api/auth/signout" className="text-sm underline/20 hover:underline">Log uit</a>
+          <a href="/api/auth/signout" className="text-sm underline/20 hover:underline">
+            Log uit
+          </a>
         </div>
       </header>
 
@@ -117,6 +120,7 @@ export default function Dashboard() {
                 id: 'NEW',
                 name: '',
                 phone: '',
+                automerk: '',
                 problem: '',
                 extra: '',
                 status: 'F',
@@ -135,6 +139,7 @@ export default function Dashboard() {
                 <th className="text-left p-3">Datum/Tijd</th>
                 <th className="text-left p-3">Naam</th>
                 <th className="text-left p-3">Tel</th>
+                <th className="text-left p-3">Automerk</th>
                 <th className="text-left p-3">Probleem</th>
                 <th className="text-left p-3">Status</th>
                 <th className="text-left p-3">Acties</th>
@@ -142,7 +147,7 @@ export default function Dashboard() {
             </thead>
             <tbody>
               {isLoading && (
-                <tr><td className="p-4" colSpan={6}>Laden…</td></tr>
+                <tr><td className="p-4" colSpan={7}>Laden…</td></tr>
               )}
               {leads.map((l: any) => (
                 <tr
@@ -152,6 +157,7 @@ export default function Dashboard() {
                   <td className="p-3">{l.datetime}</td>
                   <td className="p-3">{l.name}</td>
                   <td className="p-3">{l.phone}</td>
+                  <td className="p-3">{l.automerk}</td>
                   <td className="p-3">{l.problem}</td>
                   <td className="p-3">
                     <span className={`rounded-lg px-2 py-1 font-semibold ${badgeClass(l.status)}`}>
@@ -159,7 +165,10 @@ export default function Dashboard() {
                     </span>
                   </td>
                   <td className="p-3">
-                    <button className="underline/20 hover:underline mr-3" onClick={() => setSelected(l)}>
+                    <button
+                      className="underline/20 hover:underline mr-3"
+                      onClick={() => setSelected(l)}
+                    >
                       Open
                     </button>
                     <button
@@ -173,7 +182,7 @@ export default function Dashboard() {
                 </tr>
               ))}
               {!isLoading && leads.length === 0 && (
-                <tr><td className="p-4" colSpan={6}>Geen leads gevonden.</td></tr>
+                <tr><td className="p-4" colSpan={7}>Geen leads gevonden.</td></tr>
               )}
             </tbody>
           </table>
@@ -191,41 +200,96 @@ export default function Dashboard() {
   )
 }
 
-function LeadModal({ lead, onClose, onChanged }: { lead: any, onClose: () => void, onChanged: () => void }) {
+function LeadModal({
+  lead,
+  onClose,
+  onChanged,
+}: {
+  lead: any
+  onClose: () => void
+  onChanged: () => void
+}) {
   const isNew = lead.id === 'NEW'
-  const [form, setForm] = useState({ ...lead })
-  const { data } = useSWR(!isNew ? `/api/leads/notes?id=${lead.id}` : null, u => fetch(u).then(r => r.json()))
+  const [form, setForm] = useState({
+    ...lead,
+    automerk: lead.automerk || '',
+  })
+  const { data } = useSWR(
+    !isNew ? `/api/leads/notes?id=${lead.id}` : null,
+    u => fetch(u).then(r => r.json())
+  )
 
   async function saveStatusOnly(id: string | number, status: string) {
     await fetch('/api/leads/updateStatus', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status })
+      body: JSON.stringify({ id, status }),
     })
   }
 
   return (
     <div className="fixed inset-0 z-20 flex items-end md:items-center justify-center bg-black/50 p-4">
-      <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="w-full max-w-2xl rounded-2xl border border-white/10 bg-hyp-card p-6 relative">
-        <button onClick={onClose} className="absolute right-4 top-4 text-white/70 hover:text-white">✕</button>
-        <h3 className="text-xl font-semibold">{isNew ? 'Nieuwe lead' : `Lead #${lead.id}`}</h3>
+      <motion.div
+        initial={{ y: 40, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        className="w-full max-w-2xl rounded-2xl border border-white/10 bg-hyp-card p-6 relative"
+      >
+        <button
+          onClick={onClose}
+          className="absolute right-4 top-4 text-white/70 hover:text-white"
+        >
+          ✕
+        </button>
+        <h3 className="text-xl font-semibold">
+          {isNew ? 'Nieuwe lead' : `Lead #${lead.id}`}
+        </h3>
 
         <div className="grid md:grid-cols-2 gap-3 mt-4">
-          <input className="rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="Naam" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-          <input className="rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="Telefoon" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
-          <input className="rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="Probleem" value={form.problem} onChange={e => setForm({ ...form, problem: e.target.value })} />
-          <input className="rounded-xl bg-white/5 border border-white/10 px-3 py-2" placeholder="Extra info" value={form.extra} onChange={e => setForm({ ...form, extra: e.target.value })} />
+          <input
+            className="rounded-xl bg-white/5 border border-white/10 px-3 py-2"
+            placeholder="Naam"
+            value={form.name}
+            onChange={e => setForm({ ...form, name: e.target.value })}
+          />
+          <input
+            className="rounded-xl bg-white/5 border border-white/10 px-3 py-2"
+            placeholder="Telefoon"
+            value={form.phone}
+            onChange={e => setForm({ ...form, phone: e.target.value })}
+          />
+          <input
+            className="rounded-xl bg-white/5 border border-white/10 px-3 py-2"
+            placeholder="Automerk"
+            value={form.automerk}
+            onChange={e => setForm({ ...form, automerk: e.target.value })}
+          />
+          <input
+            className="rounded-xl bg-white/5 border border-white/10 px-3 py-2"
+            placeholder="Probleem"
+            value={form.problem}
+            onChange={e => setForm({ ...form, problem: e.target.value })}
+          />
+          <input
+            className="rounded-xl bg-white/5 border border-white/10 px-3 py-2"
+            placeholder="Extra info"
+            value={form.extra}
+            onChange={e => setForm({ ...form, extra: e.target.value })}
+          />
           <select
             className="rounded-xl bg-white/5 border border-white/10 px-3 py-2"
             value={form.status}
             onChange={async e => {
               const s = e.target.value
               setForm({ ...form, status: s })
-              if (!isNew) await saveStatusOnly(lead.id, s)
+              if (!isNew) {
+                await saveStatusOnly(lead.id, s)
+              }
             }}
           >
             {['F', 'E', 'D', 'C', 'B', 'A', 'Gesloten'].map((s: string) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>
+                {s}
+              </option>
             ))}
           </select>
         </div>
@@ -235,7 +299,11 @@ function LeadModal({ lead, onClose, onChanged }: { lead: any, onClose: () => voi
             className="rounded-xl px-4 py-2 bg-hyp-primary/90 hover:bg-hyp-primary text-black font-semibold shadow-glow"
             onClick={async () => {
               const url = isNew ? '/api/leads/create' : '/api/leads/update'
-              await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
+              await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(form),
+              })
               onChanged()
             }}
           >
@@ -265,15 +333,22 @@ function LeadModal({ lead, onClose, onChanged }: { lead: any, onClose: () => voi
 }
 
 function Notes({ leadId }: { leadId: string }) {
-  const { data, mutate } = useSWR(`/api/leads/notes?id=${leadId}`, (u) => fetch(u).then(r => r.json()))
+  const { data, mutate } = useSWR(`/api/leads/notes?id=${leadId}`, u =>
+    fetch(u).then(r => r.json())
+  )
   const [note, setNote] = useState('')
   return (
     <div className="mt-6">
       <h4 className="font-semibold">Notities</h4>
       <div className="mt-2 space-y-2 max-h-56 overflow-auto pr-1">
         {(data?.notes || []).map((n: any, i: number) => (
-          <div key={i} className="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-            <div className="text-xs text-white/60">{n.author} • {n.timestamp}</div>
+          <div
+            key={i}
+            className="rounded-xl bg-white/5 border border-white/10 px-3 py-2"
+          >
+            <div className="text-xs text-white/60">
+              {n.author} • {n.timestamp}
+            </div>
             <div className="mt-1 text-sm">{n.note}</div>
           </div>
         ))}
@@ -289,7 +364,11 @@ function Notes({ leadId }: { leadId: string }) {
           className="rounded-xl px-4 py-2 bg-white/10 hover:bg-white/15 border border-white/10"
           onClick={async () => {
             if (!note.trim()) return
-            await fetch('/api/leads/notes/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: leadId, note }) })
+            await fetch('/api/leads/notes/add', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: leadId, note }),
+            })
             setNote('')
             mutate()
           }}

@@ -20,6 +20,7 @@ export async function GET() {
       phone: r[2] || "",
       problem: r[3] || "",
       extra: r[4] || "",
+      automerk: r[4] || "",
       status: r[5] === "Gesloten" ? "Gesloten" : (r[5] || "A"),
     }));
 
